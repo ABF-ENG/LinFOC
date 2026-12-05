@@ -1,0 +1,21 @@
+﻿# ---- Keil / MDK build output ----
+MDK-ARM/LinFOC/
+MDK-ARM/RTE/
+*.o
+*.d
+*.crf
+*.dep
+*.axf
+*.hex
+*.bin
+*.map
+*.lst
+*.lnp
+*.sct
+*.htm
+*.iex
+*.uvguix.*
+DebugConfig/
+# ---- OS ----
+Thumbs.db
+desktop.ini
