@@ -573,6 +573,46 @@
               <FileType>5</FileType>
               <FilePath>..\Broad\FOC_math.h</FilePath>
             </File>
+            <File>
+              <FileName>FOC_SPWM.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\Broad\FOC_SPWM.c</FilePath>
+            </File>
+            <File>
+              <FileName>FOC_SPWM.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\Broad\FOC_SPWM.h</FilePath>
+            </File>
+            <File>
+              <FileName>other.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\Broad\other.c</FilePath>
+            </File>
+            <File>
+              <FileName>other.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\Broad\other.h</FilePath>
+            </File>
+            <File>
+              <FileName>AS5600.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\Broad\AS5600.c</FilePath>
+            </File>
+            <File>
+              <FileName>AS5600.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\Broad\AS5600.h</FilePath>
+            </File>
+            <File>
+              <FileName>FOC_LOOP.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\Broad\FOC_LOOP.c</FilePath>
+            </File>
+            <File>
+              <FileName>FOC_LOOP.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\Broad\FOC_LOOP.h</FilePath>
+            </File>
           </Files>
         </Group>
         <Group>

@@ -17,6 +17,7 @@ float FOC_NormalizeAngle(float theta)
 	{
 		theta+=FOC_2Pai;
 	}
+	return theta; 
 }
 
 //克拉克变换等幅值形式
@@ -52,7 +53,7 @@ alphabeta_t FOC_Rev_Park(qd_t in,float theta_e)
 {
 	alphabeta_t out;
 	out.alpha=in.d*FOC_Cos(theta_e)-in.q*FOC_Sin(theta_e);
-	out.beta=in.d*FOC_Cos(theta_e)+in.q*FOC_Sin(theta_e);
+	out.beta=in.d*FOC_Sin(theta_e)+in.q*FOC_Cos(theta_e);
 	return out;
 }
 

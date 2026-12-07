@@ -26,7 +26,13 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include <stdio.h>
+#include <string.h>
 #include "FOC_PWM.h"
+#include "FOC_SPWM.h"
+#include "other.h"
+#include "AS5600.h"
+#include "FOC_LOOP.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -47,7 +53,7 @@
 /* Private variables ---------------------------------------------------------*/
 
 /* USER CODE BEGIN PV */
-
+static FOC_LOOP_t loop;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -58,7 +64,6 @@ void SystemClock_Config(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-
 /* USER CODE END 0 */
 
 /**
@@ -98,24 +103,20 @@ int main(void)
   HAL_GPIO_WritePin(DRV_EN_GPIO_Port, DRV_EN_Pin, GPIO_PIN_SET);
   HAL_Delay(2);
   FOC_PWM_Init();
-  FOC_PWM_Enable();
+  FOC_PWM_Enable();      
+  FOC_LOOP_Init(&loop);   
   /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
   while (1)
   {
-	static const uint8_t tab[6][3] = {{1,0,0},{1,1,0},{0,1,0},{0,1,1},{0,0,1},{1,0,1}};
-	static uint8_t s = 0;
-	abc_t d;
-
-	d.a = tab[s][0] ? 0.55f : 0.45f;
-	d.b = tab[s][1] ? 0.55f : 0.45f;
-	d.c = tab[s][2] ? 0.55f : 0.45f;
-	FOC_PWM_SetDuty(d);
-
-	s = (s + 1) % 6;
-	HAL_Delay(20);
+	  loop.target_rad += 0.01f;          /* 每 1ms 加 0.0005 rad ≈ 5.7°/s */
+	if (loop.target_rad > FOC_2Pai) {
+		loop.target_rad -= FOC_2Pai;
+	}
+    FOC_LOOP_Step(&loop, 12.0f);
+    HAL_Delay(1);
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
