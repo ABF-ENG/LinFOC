@@ -8,6 +8,6 @@
 #include <string.h>
 
 void VOFA_Send3(float a, float b, float c);
-uint8_t Button_conctrl();
+uint8_t Button_Pressed(void);
 
 #endif

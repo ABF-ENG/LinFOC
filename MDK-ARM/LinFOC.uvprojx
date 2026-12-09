@@ -613,6 +613,16 @@
               <FileType>5</FileType>
               <FilePath>..\Broad\FOC_LOOP.h</FilePath>
             </File>
+            <File>
+              <FileName>FOC_Speed.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\Broad\FOC_Speed.c</FilePath>
+            </File>
+            <File>
+              <FileName>FOC_Speed.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\Broad\FOC_Speed.h</FilePath>
+            </File>
           </Files>
         </Group>
         <Group>

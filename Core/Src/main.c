@@ -33,6 +33,7 @@
 #include "other.h"
 #include "AS5600.h"
 #include "FOC_LOOP.h"
+#include "FOC_Speed.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -53,7 +54,7 @@
 /* Private variables ---------------------------------------------------------*/
 
 /* USER CODE BEGIN PV */
-static FOC_LOOP_t loop;
+static FOC_SPEED_t spd;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -104,19 +105,28 @@ int main(void)
   HAL_Delay(2);
   FOC_PWM_Init();
   FOC_PWM_Enable();      
-  FOC_LOOP_Init(&loop);   
+  FOC_SPEED_Init(&spd);
+	spd.kp = 0.30f;
+	spd.ki = 0.15f;
+
+  FOC_SPEED_SetTargetRpm(&spd, 30.0f);
+  uint32_t t_print=0; 
   /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
   while (1)
   {
-	  loop.target_rad += 0.01f;          /* 每 1ms 加 0.0005 rad ≈ 5.7°/s */
-	if (loop.target_rad > FOC_2Pai) {
-		loop.target_rad -= FOC_2Pai;
+	FOC_SPEED_Step(&spd, 0.001f, 12.0f);
+
+	if (HAL_GetTick() - t_print >= 10) {
+		t_print = HAL_GetTick();
+		VOFA_Send3((float)spd.speed,          /* CH0 实测角速度 rad/s */
+				   (float)FOC_SPEED_GetRpm(&spd),  /* CH1 换算成 rpm */
+				   spd.uq_out);         /* CH2 目标（现在是 0） */
 	}
-    FOC_LOOP_Step(&loop, 12.0f);
-    HAL_Delay(1);
+
+	HAL_Delay(1);
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */

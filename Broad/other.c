@@ -1,20 +1,33 @@
 #include "other.h"
 
-uint8_t Button_conctrl()
+uint8_t Button_Pressed(void)
 {
-	if(HAL_GPIO_ReadPin(GPIOA,GPIO_PIN_0) == GPIO_PIN_RESET)
-	{
-		HAL_Delay(20);
-		if(HAL_GPIO_ReadPin(GPIOA,GPIO_PIN_0) == GPIO_PIN_RESET)
-		{
-			return 1;
-		}
-		else
-		{
-			return 0;
-		}
-	}
+    static uint8_t last = 1;          /* 1 = 松开 */
+    uint8_t now = HAL_GPIO_ReadPin(GPIOC, GPIO_PIN_0);
+
+    if (last == 1 && now == 0) {     
+        HAL_Delay(10);                
+        if (HAL_GPIO_ReadPin(GPIOC, GPIO_PIN_0) == 0) {
+            last = 0;
+            return 1;
+        }
+    }
+    if (now == 1) {         
+        last = 1;
+    }
+    return 0;
 }
+
+//有感位置环实现舵机效果
+//	if (Button_Pressed()) {
+//		loop.target_rad += 30.0f * FOC_Pai / 180.0f;  
+
+//		if (loop.target_rad >= FOC_2Pai) {             /* 满了绕回 0° */
+//			loop.target_rad -= FOC_2Pai;
+//		}
+//	}
+
+//	FOC_LOOP_Step(&loop, 12.0f);
 
 /* VOFA+ JustFloat：3 个 float(小端) + 帧尾 00 00 80 7F */
 void VOFA_Send3(float a, float b, float c)
