@@ -34,6 +34,7 @@
 #include "AS5600.h"
 #include "FOC_LOOP.h"
 #include "FOC_Speed.h"
+#include "FOC_CURRENT.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -104,7 +105,8 @@ int main(void)
   HAL_GPIO_WritePin(DRV_EN_GPIO_Port, DRV_EN_Pin, GPIO_PIN_SET);
   HAL_Delay(2);
   FOC_PWM_Init();
-  FOC_PWM_Enable();      
+  FOC_PWM_Enable();
+  FOC_CURRENT_Init();              /* 第一步：只启动 ADC 注入组采样 */
   FOC_SPEED_Init(&spd);
 	spd.kp = 0.30f;
 	spd.ki = 0.15f;
@@ -117,16 +119,15 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   while (1)
   {
-	FOC_SPEED_Step(&spd, 0.001f, 12.0f);
+    /* ===== 第一步：只看三相 ADC 原始计数 ===== */
+    if (HAL_GetTick() - t_print >= 10) {
+        t_print = HAL_GetTick();
+        VOFA_Send3(FOC_CURRENT_GetRaw(0),   /* CH0 = ia 原始计数 */
+                   FOC_CURRENT_GetRaw(1),   /* CH1 = ib 原始计数 */
+                   FOC_CURRENT_GetRaw(2));  /* CH2 = ic 原始计数 */
+    }
 
-	if (HAL_GetTick() - t_print >= 10) {
-		t_print = HAL_GetTick();
-		VOFA_Send3((float)spd.speed,          /* CH0 实测角速度 rad/s */
-				   (float)FOC_SPEED_GetRpm(&spd),  /* CH1 换算成 rpm */
-				   spd.uq_out);         /* CH2 目标（现在是 0） */
-	}
-
-	HAL_Delay(1);
+    HAL_Delay(1);
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */

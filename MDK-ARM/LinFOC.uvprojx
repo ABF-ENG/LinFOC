@@ -623,6 +623,16 @@
               <FileType>5</FileType>
               <FilePath>..\Broad\FOC_Speed.h</FilePath>
             </File>
+            <File>
+              <FileName>FOC_CURRENT.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\Broad\FOC_CURRENT.c</FilePath>
+            </File>
+            <File>
+              <FileName>FOC_CURRENT.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\Broad\FOC_CURRENT.h</FilePath>
+            </File>
           </Files>
         </Group>
         <Group>
