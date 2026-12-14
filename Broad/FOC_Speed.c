@@ -78,6 +78,9 @@ void FOC_SPEED_Step(FOC_SPEED_t *s, float dt, float vbus)
 
     if (s->integ >  2.0f) { s->integ =  2.0f; }   /* 积分限幅 */
     if (s->integ < -2.0f) { s->integ = -2.0f; }
+	
+	if (s->target_rad_s >  0.1f && uq < 0.8f)  { uq =  0.8f; }
+    if (s->target_rad_s < -0.1f && uq > -0.8f) { uq = -0.8f; }
 
     uq = s->kp * err + s->ki * s->integ;
     if (uq >  s->uq_max) { uq =  s->uq_max; }

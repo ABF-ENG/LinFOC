@@ -109,7 +109,7 @@ int main(void)
 	spd.kp = 0.30f;
 	spd.ki = 0.15f;
 
-  FOC_SPEED_SetTargetRpm(&spd, 30.0f);
+  FOC_SPEED_SetTargetRpm(&spd, 100.0f);
   uint32_t t_print=0; 
   /* USER CODE END 2 */
 
