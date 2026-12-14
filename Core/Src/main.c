@@ -116,8 +116,9 @@ int main(void)
     HAL_TIM_PWM_ConfigChannel(&htim1, &sOC4, TIM_CHANNEL_4);
     HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_4);
 
-    htim1.Instance->CR2 = (htim1.Instance->CR2 & ~TIM_CR2_MMS)
-                        | TIM_CR2_MMS_2 | TIM_CR2_MMS_1;   /* 111 = OC4REF */
+    /* 注意：MMS[2:0] 必须是 111 才选 OC4REF。
+     * 不能写 TIM_CR2_MMS_2|TIM_CR2_MMS_1（那是 110 = OC3REF）。 */
+    htim1.Instance->CR2 = (htim1.Instance->CR2 & ~TIM_CR2_MMS) | TIM_TRGO_OC4REF;
   }
 
   HAL_GPIO_WritePin(DRV_EN_GPIO_Port, DRV_EN_Pin, GPIO_PIN_SET);
@@ -139,30 +140,22 @@ int main(void)
   {
 		abc_t       cur;
 		alphabeta_t ab;
-		static float th = 0.0f;
 		static uint32_t t0 = 0;
+		uint32_t t;
 
 		if (t0 == 0) { t0 = HAL_GetTick(); }
+		t = HAL_GetTick() - t0;
 
-		if (HAL_GetTick() - t0 < 5000)
-		{
-			/* 前 5 秒：旋转磁场，约 1.6Hz 电频率 */
-			th += 0.01f;                       /* 每 1ms 加 0.01 rad → 约 1.6Hz */
-			if (th > FOC_2Pai) { th -= FOC_2Pai; }
-
-			ab.alpha = 1.5f * FOC_Cos(th);
-			ab.beta  = 1.5f * FOC_Sin(th);
-		}
-		else
-		{
-			/* 5 秒后：撤掉电压，防止电机持续通电发烫 */
-			ab.alpha = 0.0f;
-			ab.beta  = 0.0f;
+		if (t >= 2000 && t < 4500) {
+			ab.alpha = 1.5f;  ab.beta = 0.0f;      /* 第一段：+α 1.5V */
+		} else if (t >= 5000 && t < 7500) {
+			ab.alpha = -1.5f; ab.beta = 0.0f;      /* 第二段：−α 1.5V */
+		} else {
+			ab.alpha = 0.0f;  ab.beta = 0.0f;      /* 其余时间零电压，防发热 */
 		}
 		FOC_PWM_SetVoltage(ab, 12.0f);
 
-		/* 直接显示瞬时三相电流（旋转磁场下不能做长平均，否则波形会被抹平）
-		 * 5ms 发一帧：115200 波特率下不超带宽，1.6Hz 正弦仍有约 125 点/周期 */
+		/* 5ms 一帧：115200 波特率下不超带宽 */
 		if (HAL_GetTick() - t_print >= 5) {
 			t_print = HAL_GetTick();
 			cur = FOC_CURRENT_Get();
