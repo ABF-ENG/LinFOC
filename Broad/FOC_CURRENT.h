@@ -3,9 +3,10 @@
 
 #include "main.h"
 #include "adc.h"
+#include "foc_math.h"
 
-/* 第一步：只读三相原始值，不做任何换算/控制 */
-void  FOC_CURRENT_Init(void);
+void  FOC_CURRENT_Init(void);   /* 启动采样 + 零点标定（上电时电机必须静止） */
+abc_t FOC_CURRENT_Get(void);    /* 换算成安培 */
 float FOC_CURRENT_GetRaw(int idx);   /* 0=A 1=B 2=C，原始 ADC 计数 */
 
 #endif

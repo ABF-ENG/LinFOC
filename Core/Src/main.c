@@ -119,12 +119,15 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   while (1)
   {
-    /* ===== 第一步：只看三相 ADC 原始计数 ===== */
+    /* ===== 第二步：看标定后的三相电流（安培）===== */
     if (HAL_GetTick() - t_print >= 10) {
+        abc_t cur;
+
+        cur = FOC_CURRENT_Get();
         t_print = HAL_GetTick();
-        VOFA_Send3(FOC_CURRENT_GetRaw(0),   /* CH0 = ia 原始计数 */
-                   FOC_CURRENT_GetRaw(1),   /* CH1 = ib 原始计数 */
-                   FOC_CURRENT_GetRaw(2));  /* CH2 = ic 原始计数 */
+        VOFA_Send3(cur.a,   /* CH0 = ia (A) */
+                   cur.b,   /* CH1 = ib (A) */
+                   cur.c);  /* CH2 = ic (A) */
     }
 
     HAL_Delay(1);
