@@ -9,15 +9,15 @@ float FOC_Cos(float theta)
 //角度归一到0~2pai
 float FOC_NormalizeAngle(float theta)
 {
-	if(theta>=FOC_2Pai)
+	while (theta >= FOC_2Pai)
 	{
-		theta-=FOC_2Pai;
+		theta -= FOC_2Pai;
 	}
-	if(theta<0)
+	while (theta < 0.0f)
 	{
-		theta+=FOC_2Pai;
+		theta += FOC_2Pai;
 	}
-	return theta; 
+	return theta;
 }
 
 //克拉克变换等幅值形式

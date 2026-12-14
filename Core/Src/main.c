@@ -34,6 +34,8 @@
 #include "AS5600.h"
 #include "FOC_LOOP.h"
 #include "FOC_Speed.h"
+#include "FOC_CURRENT.h"
+#include "FOC_ILOOP.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -55,6 +57,7 @@
 
 /* USER CODE BEGIN PV */
 static FOC_SPEED_t spd;
+static FOC_ILOOP_t iloop;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -104,29 +107,31 @@ int main(void)
   HAL_GPIO_WritePin(DRV_EN_GPIO_Port, DRV_EN_Pin, GPIO_PIN_SET);
   HAL_Delay(2);
   FOC_PWM_Init();
-  FOC_PWM_Enable();      
+  FOC_PWM_Enable();    
+  FOC_CURRENT_Init();           /* 启动电流采样 + 零点标定（必须在对齐之前） */
   FOC_SPEED_Init(&spd);
-	spd.kp = 0.30f;
-	spd.ki = 0.15f;
-
-  FOC_SPEED_SetTargetRpm(&spd, 30.0f);
-  uint32_t t_print=0; 
+  FOC_ILOOP_Init(&iloop);
+  FOC_ILOOP_Align(&iloop);      /* 上电自动对齐电角度（电机会被吸住一下） */
+  FOC_SPEED_SetTargetRpm(&spd, 100.0f);   /* 目标 100 rpm */
+  static uint32_t t_adc = 0;
+  static abc_t    cur;
+  static qd_t     dbg;
   /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
   while (1)
   {
-	FOC_SPEED_Step(&spd, 0.001f, 12.0f);
+	            FOC_SPEED_StepVoltage(&spd, 0.001f, 12.0f);   /* 电压模式速度环 */
 
-	if (HAL_GetTick() - t_print >= 10) {
-		t_print = HAL_GetTick();
-		VOFA_Send3((float)spd.speed,          /* CH0 实测角速度 rad/s */
-				   (float)FOC_SPEED_GetRpm(&spd),  /* CH1 换算成 rpm */
-				   spd.uq_out);         /* CH2 目标（现在是 0） */
-	}
+    if (HAL_GetTick() - t_adc >= 10) {
+        t_adc = HAL_GetTick();
+        VOFA_Send3(FOC_SPEED_GetRpm(&spd),   /* CH0 实测转速 rpm */
+                   spd.uq_out,               /* CH1 输出的 uq (V) */
+                   spd.target_rad_s);        /* CH2 目标 rad/s */
+    }
 
-	HAL_Delay(1);
+    HAL_Delay(1);
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
