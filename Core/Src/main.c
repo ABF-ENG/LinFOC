@@ -102,6 +102,24 @@ int main(void)
   MX_TIM1_Init();
   MX_USART2_UART_Init();
   /* USER CODE BEGIN 2 */
+  /* ---- 把 ADC 触发点从 UPDATE 改到 PWM 峰值附近 ----
+   * 中心对齐 PWM1：峰值(CNT≈ARR)时三个低侧 MOS 全导通，分流电阻上才有相电流；
+   *               谷点(CNT≈0)时三个高侧全导通，分流电阻上是 0。
+   * 用 CH4 的 OC4REF 作 TRGO，CH4 配 PWM2、CCR4=4190，峰值附近产生上升沿。
+   */
+  {
+    TIM_OC_InitTypeDef sOC4 = {0};
+
+    sOC4.OCMode     = TIM_OCMODE_PWM2;
+    sOC4.Pulse      = 4190;
+    sOC4.OCPolarity = TIM_OCPOLARITY_HIGH;
+    HAL_TIM_PWM_ConfigChannel(&htim1, &sOC4, TIM_CHANNEL_4);
+    HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_4);
+
+    htim1.Instance->CR2 = (htim1.Instance->CR2 & ~TIM_CR2_MMS)
+                        | TIM_CR2_MMS_2 | TIM_CR2_MMS_1;   /* 111 = OC4REF */
+  }
+
   HAL_GPIO_WritePin(DRV_EN_GPIO_Port, DRV_EN_Pin, GPIO_PIN_SET);
   HAL_Delay(2);
   FOC_PWM_Init();
@@ -119,18 +137,39 @@ int main(void)
   /* USER CODE BEGIN WHILE */
   while (1)
   {
-    /* ===== 第二步：看标定后的三相电流（安培）===== */
-    if (HAL_GetTick() - t_print >= 10) {
-        abc_t cur;
+		abc_t       cur;
+		alphabeta_t ab;
+		static float th = 0.0f;
+		static uint32_t t0 = 0;
 
-        cur = FOC_CURRENT_Get();
-        t_print = HAL_GetTick();
-        VOFA_Send3(cur.a,   /* CH0 = ia (A) */
-                   cur.b,   /* CH1 = ib (A) */
-                   cur.c);  /* CH2 = ic (A) */
-    }
+		if (t0 == 0) { t0 = HAL_GetTick(); }
 
-    HAL_Delay(1);
+		if (HAL_GetTick() - t0 < 5000)
+		{
+			/* 前 5 秒：旋转磁场，约 1.6Hz 电频率 */
+			th += 0.01f;                       /* 每 1ms 加 0.01 rad → 约 1.6Hz */
+			if (th > FOC_2Pai) { th -= FOC_2Pai; }
+
+			ab.alpha = 1.5f * FOC_Cos(th);
+			ab.beta  = 1.5f * FOC_Sin(th);
+		}
+		else
+		{
+			/* 5 秒后：撤掉电压，防止电机持续通电发烫 */
+			ab.alpha = 0.0f;
+			ab.beta  = 0.0f;
+		}
+		FOC_PWM_SetVoltage(ab, 12.0f);
+
+		/* 直接显示瞬时三相电流（旋转磁场下不能做长平均，否则波形会被抹平）
+		 * 5ms 发一帧：115200 波特率下不超带宽，1.6Hz 正弦仍有约 125 点/周期 */
+		if (HAL_GetTick() - t_print >= 5) {
+			t_print = HAL_GetTick();
+			cur = FOC_CURRENT_Get();
+			VOFA_Send3(cur.a, cur.b, cur.c);
+		}
+
+		HAL_Delay(1);
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
