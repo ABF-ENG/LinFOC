@@ -45,7 +45,7 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-
+#define THETA_OFFSET   0.91f    /* 电角度零点偏移（实测约 52°），固定电压测试标定 */
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -224,11 +224,11 @@ int main(void)
         if (current_window.ripple.b > ripple) { ripple = current_window.ripple.b; }
         if (current_window.ripple.c > ripple) { ripple = current_window.ripple.c; }
 
-        /* 编码器 → 电角度（零点偏移未知，这里只观察 Clarke/Park 的输出） */
+        /* 编码器 → 电角度，再减掉实测的电角度零点偏移（约 52°） */
         if (AS5600_ReadRaw(&raw) == 0) {
             theta_e = (float)raw * FOC_2Pai / FOC_ENC_CPR * (float)FOC_POLE_PAIRS;
         }
-        theta_e = FOC_NormalizeAngle(theta_e);
+        theta_e = FOC_NormalizeAngle(theta_e - THETA_OFFSET);
 
         iabc = current_window.mean;
         iab  = FOC_Clarke(iabc);
