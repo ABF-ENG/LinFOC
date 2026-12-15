@@ -79,24 +79,23 @@ static void CurrentTest_Stop(void)
 }
 
 /* 仅用于静态采样诊断；时序由实际毫秒数决定，不由串口发送次数决定。
- * 3 个电压 × 4 个方向，每段 1.0s 通电 + 0.5s 零电压间隔
- * stage 1..12 对应 (电压序号 * 4 + 方向序号 + 1)
+ * 1.0V 电压 × 4 个方向，每段 1.0s 通电 + 0.5s 零电压间隔
  */
-static const float kTestVolt[3] = {1.0f, 1.5f, 2.0f};
 static const float kTestDir[4][2] = {
     { 1.0f,  0.0f},   /* +alpha */
     {-1.0f,  0.0f},   /* -alpha */
     { 0.0f,  1.0f},   /* +beta  */
     { 0.0f, -1.0f}    /* -beta  */
 };
+#define TEST_VOLT   1.0f
 
 static int CurrentTest_Stage(uint32_t elapsed)
 {
     uint32_t step  = elapsed / 1500U;
     uint32_t phase = elapsed % 1500U;
 
-    if (step >= 12U) { return -1; }
-    if (phase < 1000U) { return (int)step + 1; }   /* 1..12 有效 */
+    if (step >= 4U) { return -1; }
+    if (phase < 1000U) { return (int)step + 1; }   /* 1..4 有效 */
     return 0;                                      /* 后 500ms 零电压 */
 }
 /* USER CODE END 0 */
@@ -206,13 +205,12 @@ int main(void)
     if (test_running) {
         test_stage = CurrentTest_Stage(HAL_GetTick() - test_start);
         if (test_stage < 0) {
-            CurrentTest_Stop();         /* 约 18 秒后关驱动和 MOE */
+            CurrentTest_Stop();         /* 约 6 秒后关驱动和 MOE */
         } else {
             if (test_stage >= 1) {
                 int idx = test_stage - 1;
-                float v = kTestVolt[idx / 4];
-                ab.alpha = v * kTestDir[idx % 4][0];
-                ab.beta  = v * kTestDir[idx % 4][1];
+                ab.alpha = TEST_VOLT * kTestDir[idx][0];
+                ab.beta  = TEST_VOLT * kTestDir[idx][1];
             }
             FOC_PWM_SetVoltage(ab, 12.0f);
         }
