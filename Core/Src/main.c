@@ -78,19 +78,26 @@ static void CurrentTest_Stop(void)
     test_running = 0;
 }
 
-/* 仅用于静态采样诊断；时序由实际毫秒数决定，不由串口发送次数决定。 */
+/* 仅用于静态采样诊断；时序由实际毫秒数决定，不由串口发送次数决定。
+ * 3 个电压 × 4 个方向，每段 1.0s 通电 + 0.5s 零电压间隔
+ * stage 1..12 对应 (电压序号 * 4 + 方向序号 + 1)
+ */
+static const float kTestVolt[3] = {1.0f, 1.5f, 2.0f};
+static const float kTestDir[4][2] = {
+    { 1.0f,  0.0f},   /* +alpha */
+    {-1.0f,  0.0f},   /* -alpha */
+    { 0.0f,  1.0f},   /* +beta  */
+    { 0.0f, -1.0f}    /* -beta  */
+};
+
 static int CurrentTest_Stage(uint32_t elapsed)
 {
-    if (elapsed < 1000U) { return 0; }
-    if (elapsed < 2000U) { return 1; }   /* +alpha */
-    if (elapsed < 2750U) { return 0; }
-    if (elapsed < 3750U) { return 2; }   /* -alpha */
-    if (elapsed < 4500U) { return 0; }
-    if (elapsed < 5500U) { return 3; }   /* +beta */
-    if (elapsed < 6250U) { return 0; }
-    if (elapsed < 7250U) { return 4; }   /* -beta */
-    if (elapsed < 8250U) { return 0; }
-    return -1;
+    uint32_t step  = elapsed / 1500U;
+    uint32_t phase = elapsed % 1500U;
+
+    if (step >= 12U) { return -1; }
+    if (phase < 1000U) { return (int)step + 1; }   /* 1..12 有效 */
+    return 0;                                      /* 后 500ms 零电压 */
 }
 /* USER CODE END 0 */
 
@@ -199,12 +206,14 @@ int main(void)
     if (test_running) {
         test_stage = CurrentTest_Stage(HAL_GetTick() - test_start);
         if (test_stage < 0) {
-            CurrentTest_Stop();         /* 8.25 秒后关驱动和 MOE */
+            CurrentTest_Stop();         /* 约 18 秒后关驱动和 MOE */
         } else {
-            if (test_stage == 1) { ab.alpha =  1.5f; }
-            if (test_stage == 2) { ab.alpha = -1.5f; }
-            if (test_stage == 3) { ab.beta  =  1.5f; }
-            if (test_stage == 4) { ab.beta  = -1.5f; }
+            if (test_stage >= 1) {
+                int idx = test_stage - 1;
+                float v = kTestVolt[idx / 4];
+                ab.alpha = v * kTestDir[idx % 4][0];
+                ab.beta  = v * kTestDir[idx % 4][1];
+            }
             FOC_PWM_SetVoltage(ab, 12.0f);
         }
     }
