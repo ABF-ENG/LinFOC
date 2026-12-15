@@ -28,6 +28,7 @@
 /* USER CODE BEGIN Includes */
 #include <stdio.h>
 #include <string.h>
+#include <math.h>
 #include "FOC_PWM.h"
 #include "FOC_SPWM.h"
 #include "other.h"
@@ -55,7 +56,11 @@
 /* Private variables ---------------------------------------------------------*/
 
 /* USER CODE BEGIN PV */
-static FOC_SPEED_t spd;
+static uint8_t test_running = 0;
+static uint8_t test_fault = 0;
+static int test_stage = -1;             /* -2=故障，-1=待机，0=零电压，1..4=测试 */
+static uint32_t test_start, t_print, t_adc_alive;
+static FOC_CURRENT_Window_t current_window;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -66,6 +71,27 @@ void SystemClock_Config(void);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
+static void CurrentTest_Stop(void)
+{
+    HAL_GPIO_WritePin(DRV_EN_GPIO_Port, DRV_EN_Pin, GPIO_PIN_RESET);
+    FOC_PWM_Disable();
+    test_running = 0;
+}
+
+/* 仅用于静态采样诊断；时序由实际毫秒数决定，不由串口发送次数决定。 */
+static int CurrentTest_Stage(uint32_t elapsed)
+{
+    if (elapsed < 1000U) { return 0; }
+    if (elapsed < 2000U) { return 1; }   /* +alpha */
+    if (elapsed < 2750U) { return 0; }
+    if (elapsed < 3750U) { return 2; }   /* -alpha */
+    if (elapsed < 4500U) { return 0; }
+    if (elapsed < 5500U) { return 3; }   /* +beta */
+    if (elapsed < 6250U) { return 0; }
+    if (elapsed < 7250U) { return 4; }   /* -beta */
+    if (elapsed < 8250U) { return 0; }
+    return -1;
+}
 /* USER CODE END 0 */
 
 /**
@@ -121,48 +147,103 @@ int main(void)
     htim1.Instance->CR2 = (htim1.Instance->CR2 & ~TIM_CR2_MMS) | TIM_TRGO_OC4REF;
   }
 
-  HAL_GPIO_WritePin(DRV_EN_GPIO_Port, DRV_EN_Pin, GPIO_PIN_SET);
-  HAL_Delay(2);
+  /* 驱动关闭时先启动六路零矢量 PWM，再使能驱动进行零点标定。 */
+  HAL_GPIO_WritePin(CAL_GPIO_Port, CAL_Pin, GPIO_PIN_RESET);
   FOC_PWM_Init();
   FOC_PWM_Enable();
-  FOC_CURRENT_Init();              /* 第一步：只启动 ADC 注入组采样 */
-  FOC_SPEED_Init(&spd);
-	spd.kp = 0.30f;
-	spd.ki = 0.15f;
-
-  FOC_SPEED_SetTargetRpm(&spd, 100.0f);
-  uint32_t t_print=0; 
+  HAL_GPIO_WritePin(DRV_EN_GPIO_Port, DRV_EN_Pin, GPIO_PIN_SET);
+  HAL_Delay(2);
+  if (!FOC_CURRENT_Init()) { test_fault = 1; }
+  CurrentTest_Stop();
+  test_stage = test_fault ? -2 : -1;
+  t_print = t_adc_alive = HAL_GetTick();
   /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
   while (1)
   {
-		abc_t       cur;
-		alphabeta_t ab;
-		static uint32_t t0 = 0;
-		uint32_t t;
+    uint32_t now = HAL_GetTick();
+    alphabeta_t ab = {0.0f, 0.0f};
 
-		if (t0 == 0) { t0 = HAL_GetTick(); }
-		t = HAL_GetTick() - t0;
+    if (test_running &&
+        HAL_GPIO_ReadPin(FAULT_GPIO_Port, FAULT_Pin) == GPIO_PIN_RESET) {
+        test_fault = 1;
+    }
+    if (now - t_adc_alive >= 50U) { test_fault = 1; }
+    if (test_fault) {
+        CurrentTest_Stop();
+        test_stage = -2;                /* 锁存故障，复位后重新标定 */
+    }
 
-		if (t >= 2000 && t < 4500) {
-			ab.alpha = 1.5f;  ab.beta = 0.0f;      /* 第一段：+α 1.5V */
-		} else if (t >= 5000 && t < 7500) {
-			ab.alpha = -1.5f; ab.beta = 0.0f;      /* 第二段：−α 1.5V */
-		} else {
-			ab.alpha = 0.0f;  ab.beta = 0.0f;      /* 其余时间零电压，防发热 */
-		}
-		FOC_PWM_SetVoltage(ab, 12.0f);
+    if (Button_Pressed() && !test_fault) {
+        if (test_running) {
+            CurrentTest_Stop();         /* 测试中再按一次立即停止 */
+            test_stage = -1;
+        } else {
+            FOC_PWM_SetVoltage(ab, 12.0f);
+            FOC_PWM_Enable();
+            HAL_GPIO_WritePin(DRV_EN_GPIO_Port, DRV_EN_Pin, GPIO_PIN_SET);
+            if (FOC_CURRENT_CalibrateZero()) {
+                t_adc_alive = HAL_GetTick();
+                test_start = HAL_GetTick();
+                test_running = 1;
+            } else {
+                test_fault = 1;
+                CurrentTest_Stop();
+                test_stage = -2;
+            }
+        }
+    }
 
-		/* 5ms 一帧：115200 波特率下不超带宽 */
-		if (HAL_GetTick() - t_print >= 5) {
-			t_print = HAL_GetTick();
-			cur = FOC_CURRENT_Get();
-			VOFA_Send3(cur.a, cur.b, cur.c);
-		}
+    if (test_running) {
+        test_stage = CurrentTest_Stage(HAL_GetTick() - test_start);
+        if (test_stage < 0) {
+            CurrentTest_Stop();         /* 8.25 秒后关驱动和 MOE */
+        } else {
+            if (test_stage == 1) { ab.alpha =  1.5f; }
+            if (test_stage == 2) { ab.alpha = -1.5f; }
+            if (test_stage == 3) { ab.beta  =  1.5f; }
+            if (test_stage == 4) { ab.beta  = -1.5f; }
+            FOC_PWM_SetVoltage(ab, 12.0f);
+        }
+    }
 
-		HAL_Delay(1);
+    now = HAL_GetTick();
+    if (now - t_print >= 10U) {
+        static float theta_e = 0.0f;
+        uint16_t raw;
+        abc_t        iabc;
+        alphabeta_t  iab;
+        qd_t         idq;
+        float        ripple, imag;
+
+        t_print = now;
+        if (FOC_CURRENT_ReadWindow(&current_window)) { t_adc_alive = now; }
+        ripple = current_window.ripple.a;
+        if (current_window.ripple.b > ripple) { ripple = current_window.ripple.b; }
+        if (current_window.ripple.c > ripple) { ripple = current_window.ripple.c; }
+
+        /* 编码器 → 电角度（零点偏移未知，这里只观察 Clarke/Park 的输出） */
+        if (AS5600_ReadRaw(&raw) == 0) {
+            theta_e = (float)raw * FOC_2Pai / FOC_ENC_CPR * (float)FOC_POLE_PAIRS;
+        }
+        theta_e = FOC_NormalizeAngle(theta_e);
+
+        iabc = current_window.mean;
+        iab  = FOC_Clarke(iabc);
+        idq  = FOC_Park(iab, theta_e);
+        imag = sqrtf(idq.d * idq.d + idq.q * idq.q);
+
+        /* 12 通道：
+         * I0..I2 三相电流(A)  I3 三相和  I4 阶段  I5 纹波
+         * I6 iα  I7 iβ  I8 id  I9 iq  I10 电流幅值  I11 电角度 */
+        VOFA_Send12(current_window.mean.a, current_window.mean.b, current_window.mean.c,
+                    current_window.mean.a + current_window.mean.b + current_window.mean.c,
+                    (float)test_stage, ripple,
+                    iab.alpha, iab.beta, idq.d, idq.q, imag, theta_e);
+    }
+    HAL_Delay(1);
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */

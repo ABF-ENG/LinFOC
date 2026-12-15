@@ -46,3 +46,26 @@ void VOFA_Send3(float a, float b, float c)
 
     HAL_UART_Transmit(&huart2, buf, 16, 100);
 }
+
+/* 诊断帧：ia, ib, ic, 三相和, 阶段编号, 三相中最大的峰峰值。 */
+void VOFA_Send6(float a, float b, float c, float d, float e, float f)
+{
+    uint8_t buf[28];
+    float values[6];
+    values[0] = a; values[1] = b; values[2] = c;
+    values[3] = d; values[4] = e; values[5] = f;
+    memcpy(buf, values, sizeof(values));
+    buf[24] = 0x00; buf[25] = 0x00; buf[26] = 0x80; buf[27] = 0x7F;
+    HAL_UART_Transmit(&huart2, buf, sizeof(buf), 100);
+}
+
+/* 诊断帧：原 6 通道 + raw ADC 窗口均值 A/B/C + 标定零点 A/B/C。 */
+void VOFA_Send12(float a, float b, float c, float d, float e, float f,
+                 float g, float h, float i, float j, float k, float l)
+{
+    uint8_t buf[52];
+    float values[12] = {a, b, c, d, e, f, g, h, i, j, k, l};
+    memcpy(buf, values, sizeof(values));
+    buf[48] = 0x00; buf[49] = 0x00; buf[50] = 0x80; buf[51] = 0x7F;
+    HAL_UART_Transmit(&huart2, buf, sizeof(buf), 100);
+}
