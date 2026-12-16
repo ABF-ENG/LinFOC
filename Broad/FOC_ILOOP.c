@@ -12,11 +12,6 @@ static volatile uint16_t s_near_limit_count;
 
 void FOC_ILOOP_Init(void)
 {
-    /* 打开 DWT 周期计数器：168MHz 计数，用于微秒级角度差分测速 */
-    CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
-    DWT->CYCCNT = 0U;
-    DWT->CTRL  |= DWT_CTRL_CYCCNTENA_Msk;
-
     g_iloop.theta_e = 0.0f;
     g_iloop.omega_e = 0.0f;
     g_iloop.id_ref  = 0.0f;
@@ -38,19 +33,18 @@ void FOC_ILOOP_Init(void)
 void FOC_ILOOP_SetAngle(float theta_e)
 {
     static float previous_angle;
-    static uint32_t previous_cycles;
+    static uint32_t previous_tick;
     static uint8_t have_previous;
-    uint32_t now = DWT->CYCCNT;
+    uint32_t now = HAL_GetTick();
 
     if (have_previous) {
-        uint32_t elapsed = now - previous_cycles;
-        if (elapsed > 0U) {
-            float dt = (float)elapsed / 168000000.0f;   /* CPU 168MHz */
+        uint32_t elapsed_ms = now - previous_tick;
+        if (elapsed_ms > 0U) {
             float delta = theta_e - previous_angle;
             float measured_omega;
             if (delta > FOC_Pai) { delta -= FOC_2Pai; }
             if (delta < -FOC_Pai) { delta += FOC_2Pai; }
-            measured_omega = delta / dt;
+            measured_omega = delta * 1000.0f / (float)elapsed_ms;
             /* 丢弃异常角速度估计，避免偶发读数跳变污染预测。 */
             if (measured_omega > 3000.0f) { measured_omega = 3000.0f; }
             if (measured_omega < -3000.0f) { measured_omega = -3000.0f; }
@@ -60,7 +54,7 @@ void FOC_ILOOP_SetAngle(float theta_e)
         have_previous = 1U;
     }
     previous_angle = theta_e;
-    previous_cycles = now;
+    previous_tick = now;
     g_iloop.theta_e = theta_e;
 }
 
