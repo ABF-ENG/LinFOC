@@ -18,10 +18,11 @@ void FOC_SPEED_Init(FOC_SPEED_t *s)
     s->speed     = 0.0f;
     s->target_rad_s = 0.0f;
 
-    s->kp      = 0.10f;      /* V / (rad/s) */
-    s->ki      = 0.01f;
+    s->kp      = 0.05f;      /* A/(rad/s) */
+    s->ki      = 0.05f;      /* A/(rad/s·s) */
     s->integ   = 0.0f;
-    s->uq_max  = 3.0f;
+    s->iq_max  = 0.25f;      /* 力矩上限 0.25A，保护电机 */
+    s->iq_cmd  = 0.0f;
     s->dir     = 1.0f;
 
     if (AS5600_ReadRaw(&raw) == 0) {
@@ -32,7 +33,7 @@ void FOC_SPEED_Init(FOC_SPEED_t *s)
 
 void FOC_SPEED_SetTargetRpm(FOC_SPEED_t *s, float rpm)
 {
-    s->target_rad_s = rpm * FOC_2Pai / 60.0f;    //转/分”换成“弧度/秒
+    s->target_rad_s = rpm * FOC_2Pai / 60.0f;    /* 转/分 → 弧度/秒 */
 }
 
 float FOC_SPEED_GetRpm(FOC_SPEED_t *s)
@@ -40,56 +41,39 @@ float FOC_SPEED_GetRpm(FOC_SPEED_t *s)
     return s->speed * 60.0f / FOC_2Pai;
 }
 
-void FOC_SPEED_Step(FOC_SPEED_t *s, float dt, float vbus)
+/* 速度环：只算 iq_cmd（A），由电流环去执行 */
+void FOC_SPEED_Step(FOC_SPEED_t *s, float mech_rad, float dt)
 {
-    uint16_t raw;
-    float    d, err, uq, t;
-    qd_t     u;
-    alphabeta_t ab;
+    float d, err, iq, t, v;
 
-    if (AS5600_ReadRaw(&raw) != 0) {
-        return;
-    }
+    s->mech_rad = mech_rad;
 
-    s->mech_rad = (float)raw * FOC_2Pai / FOC_ENC_CPR;
-
-    //过零处理
+    /* 过零处理 + 窗口累计 */
     d = wrap_pi(s->mech_rad - s->last_rad) * s->dir;
     s->acc_rad += d;
     s->last_rad = s->mech_rad;
     s->cnt++;
 
-   if (s->cnt >= SPEED_WIN) {
-        float raw;
+    if (s->cnt >= SPEED_WIN) {
+        t = (float)s->cnt * dt;
+        v = s->acc_rad / t;
 
-        t   = (float)s->cnt * dt;
-        raw = s->acc_rad / t;
-
-        //一阶低通
-        s->speed = s->speed * 0.8f + raw * 0.2f;
+        s->speed = s->speed * 0.8f + v * 0.2f;   /* 一阶低通 */
 
         s->acc_rad = 0.0f;
         s->cnt = 0;
     }
 
-    //PI 控制 
+    /* PI：输出电流指令 */
     err = s->target_rad_s - s->speed;
     s->integ += err * dt;
 
-    if (s->integ >  2.0f) { s->integ =  2.0f; }   /* 积分限幅 */
-    if (s->integ < -2.0f) { s->integ = -2.0f; }
-	
-	if (s->target_rad_s >  0.1f && uq < 0.8f)  { uq =  0.8f; }
-    if (s->target_rad_s < -0.1f && uq > -0.8f) { uq = -0.8f; }
+    if (s->integ >  5.0f) { s->integ =  5.0f; }
+    if (s->integ < -5.0f) { s->integ = -5.0f; }
 
-    uq = s->kp * err + s->ki * s->integ;
-    if (uq >  s->uq_max) { uq =  s->uq_max; }
-    if (uq < -s->uq_max) { uq = -s->uq_max; }
-	
-	 s->uq_out = uq; 
+    iq = s->kp * err + s->ki * s->integ;
+    if (iq >  s->iq_max) { iq =  s->iq_max; }
+    if (iq < -s->iq_max) { iq = -s->iq_max; }
 
-    u.d = 0.0f;
-    u.q = uq;
-    ab  = FOC_Rev_Park(u, s->mech_rad * (float)FOC_POLE_PAIRS * s->dir);
-    FOC_PWM_SetVoltage(ab, vbus);
+    s->iq_cmd = iq;
 }

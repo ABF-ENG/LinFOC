@@ -33,6 +33,12 @@ void FOC_ILOOP_SetSpeed(float omega_e)
     g_iloop.omega_e = omega_e;
 }
 
+void FOC_ILOOP_SetRef(float id_ref, float iq_ref)
+{
+    g_iloop.id_ref = id_ref;
+    g_iloop.iq_ref = iq_ref;
+}
+
 void FOC_ILOOP_Start(float id_ref, float iq_ref)
 {
     g_iloop.id_ref  = id_ref;

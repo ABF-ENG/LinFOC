@@ -62,6 +62,7 @@ static uint8_t test_fault = 0;
 static int test_stage = -1;             /* -2=故障，-1=待机，0=零电压，1..4=测试 */
 static uint32_t test_start, t_print, t_adc_alive;
 static FOC_CURRENT_Window_t current_window;
+static FOC_SPEED_t spd;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -162,6 +163,8 @@ int main(void)
   HAL_Delay(2);
   if (!FOC_CURRENT_Init()) { test_fault = 1; }
   FOC_ILOOP_Init();
+  FOC_SPEED_Init(&spd);
+  FOC_SPEED_SetTargetRpm(&spd, 60.0f);
   CurrentTest_Stop();
   test_stage = test_fault ? -2 : -1;
   t_print = t_adc_alive = HAL_GetTick();
@@ -197,7 +200,7 @@ int main(void)
             if (FOC_CURRENT_CalibrateZero()) {
                 t_adc_alive = HAL_GetTick();
                 test_start = HAL_GetTick();
-                FOC_ILOOP_Start(0.0f, 0.05f);    /* q 轴目标 0.1A，d 轴 0（力矩测试） */
+                FOC_ILOOP_Start(0.0f, 0.0f);    /* 目标由速度环每 1ms 更新 */
                 test_running = 1;
             } else {
                 test_fault = 1;
@@ -214,31 +217,39 @@ int main(void)
         static float omega_e = 0.0f;
         static uint32_t t_prev = 0;
         uint32_t t_now = HAL_GetTick();
+        float dt = 0.001f;
 
-        /* 编码器 → 电角度；同时用相邻两次读数的差算电角速度，供中断内角度外推 */
+        if (t_prev != 0) {
+            dt = (float)(t_now - t_prev) * 0.001f;
+            if (dt < 0.0005f) { dt = 0.0005f; }
+        }
+
+        /* 编码器 → 机械角/电角度；同时算电角速度供 20kHz 角度外推 */
         if (AS5600_ReadRaw(&raw) == 0) {
-            float th = (float)raw * FOC_2Pai / FOC_ENC_CPR * (float)FOC_POLE_PAIRS;
+            float mech = (float)raw * FOC_2Pai / FOC_ENC_CPR;
+            float th   = mech * (float)FOC_POLE_PAIRS;
 
             if (t_prev != 0) {
-                float dt = (float)(t_now - t_prev) * 0.001f;
-                if (dt > 0.0005f) {
-                    float d = th - theta_prev;
-                    while (d >  FOC_Pai) { d -= FOC_2Pai; }
-                    while (d < -FOC_Pai) { d += FOC_2Pai; }
-                    omega_e = d / dt;
-                }
+                float d = th - theta_prev;
+                while (d >  FOC_Pai) { d -= FOC_2Pai; }
+                while (d < -FOC_Pai) { d += FOC_2Pai; }
+                omega_e = d / dt;
             }
             theta_prev = th;
             t_prev = t_now;
 
             FOC_ILOOP_SetAngle(FOC_NormalizeAngle(th - THETA_OFFSET));
             FOC_ILOOP_SetSpeed(omega_e);
+
+            /* 速度环：输出 iq_cmd 给电流环 */
+            FOC_SPEED_Step(&spd, mech, dt);
+            FOC_ILOOP_SetRef(0.0f, spd.iq_cmd);
         }
 
-        test_stage = (el < 3000U) ? 1 : -1;
-        if (el >= 3000U) {
+        test_stage = (el < 6000U) ? 1 : -1;
+        if (el >= 6000U) {
             FOC_ILOOP_Stop();
-            CurrentTest_Stop();         /* 3 秒后关驱动和 MOE */
+            CurrentTest_Stop();         /* 6 秒后关驱动和 MOE */
         }
     }
 
@@ -260,7 +271,7 @@ int main(void)
          * I6 iα  I7 iβ  I8 id  I9 iq  I10 ud  I11 uq */
         VOFA_Send12(current_window.mean.a, current_window.mean.b, current_window.mean.c,
                     current_window.mean.a + current_window.mean.b + current_window.mean.c,
-                    (float)test_stage, ripple,
+                    FOC_SPEED_GetRpm(&spd), ripple,
                     iab.alpha, iab.beta,
                     g_iloop.id, g_iloop.iq, g_iloop.ud_out, g_iloop.uq_out);
     }

@@ -29,6 +29,7 @@ void FOC_ILOOP_Init(void);
 void FOC_ILOOP_SetAngle(float theta_e);
 void FOC_ILOOP_SetSpeed(float omega_e);
 void FOC_ILOOP_Start(float id_ref, float iq_ref);
+void FOC_ILOOP_SetRef(float id_ref, float iq_ref);
 void FOC_ILOOP_Stop(void);
 void FOC_ILOOP_ISR(void);          /* 在 ADC 注入转换完成中断里调用，20kHz */
 
