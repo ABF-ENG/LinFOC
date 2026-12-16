@@ -87,7 +87,7 @@ static const float kTestDir[4][2] = {
     { 0.0f,  1.0f},   /* +beta  */
     { 0.0f, -1.0f}    /* -beta  */
 };
-#define TEST_VOLT   1.0f
+#define TEST_VOLT   2.0f
 
 static int CurrentTest_Stage(uint32_t elapsed)
 {
