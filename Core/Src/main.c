@@ -197,7 +197,7 @@ int main(void)
             if (FOC_CURRENT_CalibrateZero()) {
                 t_adc_alive = HAL_GetTick();
                 test_start = HAL_GetTick();
-                FOC_ILOOP_Start(0.10f, 0.0f);    /* d 轴目标 0.1A，q 轴 0 */
+                FOC_ILOOP_Start(0.0f, 0.10f);    /* q 轴目标 0.1A，d 轴 0（力矩测试） */
                 test_running = 1;
             } else {
                 test_fault = 1;

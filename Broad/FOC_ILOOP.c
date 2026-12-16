@@ -11,8 +11,8 @@ void FOC_ILOOP_Init(void)
     g_iloop.id      = 0.0f;
     g_iloop.iq      = 0.0f;
 
-    g_iloop.kp      = 0.5f;         /* V/A */
-    g_iloop.ki      = 80.0f;        /* V/(A·s) */
+    g_iloop.kp      = 0.01f;         /* V/A */
+    g_iloop.ki      = 40.0f;        /* V/(A·s) */
     g_iloop.u_max   = 3.0f;         /* 电压限幅 V */
     g_iloop.integ_d = 0.0f;
     g_iloop.integ_q = 0.0f;
