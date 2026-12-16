@@ -62,6 +62,17 @@ static uint8_t test_fault = 0;
 static int test_stage = -1;             /* -2=故障，-1=待机，0=零电压，1..4=测试 */
 static uint32_t test_start, t_print, t_adc_alive;
 static FOC_CURRENT_Window_t current_window;
+static float speed_meas_rad_s, speed_iq_ref, speed_iq_integral;
+static float speed_angle_accum;
+static uint32_t speed_loop_tick;
+static uint16_t speed_last_raw;
+static uint8_t speed_have_raw;
+static uint32_t speed_encoder_tick;
+#define SPEED_TEST_RPM       (30.0f)
+#define SPEED_IQ_MAX         (0.10f)
+#define SPEED_PI_KP          (0.006f) /* A/(rad/s), 降低速度环比例增益 */
+#define SPEED_PI_KI          (0.010f) /* A/rad, 降低积分增益避免来回冲 */
+#define SPEED_LOOP_PERIOD_MS (50U)
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -178,7 +189,12 @@ int main(void)
         HAL_GPIO_ReadPin(FAULT_GPIO_Port, FAULT_Pin) == GPIO_PIN_RESET) {
         test_fault = 1;
     }
-    if (now - t_adc_alive >= 50U) { test_fault = 1; }
+    if (test_running && FOC_ILOOP_VoltageLimitReached()) {
+        FOC_ILOOP_Stop();
+        CurrentTest_Stop();
+        test_stage = -3; /* 持续 10ms 接近电压矢量限幅，保护性停止 */
+    }
+    if (now - t_adc_alive >= 120U) { test_fault = 1; }
     if (test_fault) {
         FOC_ILOOP_Stop();
         CurrentTest_Stop();
@@ -196,9 +212,20 @@ int main(void)
             HAL_GPIO_WritePin(DRV_EN_GPIO_Port, DRV_EN_Pin, GPIO_PIN_SET);
             if (FOC_CURRENT_CalibrateZero()) {
                 t_adc_alive = HAL_GetTick();
-                test_start = HAL_GetTick();
-                FOC_ILOOP_Start(0.10f, 0.0f);    /* d 轴目标 0.1A，q 轴 0 */
-                test_running = 1;
+                {
+                    uint16_t enc_raw = 0U;
+                    speed_meas_rad_s = 0.0f;
+                    speed_iq_ref = 0.0f;
+                    speed_iq_integral = 0.0f;
+                    speed_angle_accum = 0.0f;
+                    speed_have_raw = (AS5600_ReadRaw(&enc_raw) == 0) ? 1U : 0U;
+                    speed_last_raw = enc_raw;
+                    speed_loop_tick = HAL_GetTick();
+                    speed_encoder_tick = speed_have_raw ? speed_loop_tick : 0U;
+                    test_start = speed_loop_tick;
+                    FOC_ILOOP_Start(0.0f, 0.0f); /* 速度环逐步给出 Iq_ref */
+                    test_running = 1;
+                }
             } else {
                 test_fault = 1;
                 CurrentTest_Stop();
@@ -208,27 +235,77 @@ int main(void)
     }
 
     if (test_running) {
-        uint32_t el = HAL_GetTick() - test_start;
+        uint32_t now_run = HAL_GetTick();
+        uint32_t el = now_run - test_start;
         uint16_t raw;
         static float theta_e = 0.0f;
 
-        /* 编码器 → 电角度，1ms 更新一次给 20kHz 电流环用 */
+        /* 每次主循环读取编码器；机械角差估速，50ms 更新一次外速度 PI。 */
         if (AS5600_ReadRaw(&raw) == 0) {
-            theta_e = (float)raw * FOC_2Pai / FOC_ENC_CPR * (float)FOC_POLE_PAIRS;
+            float mech = (float)raw * FOC_2Pai / FOC_ENC_CPR;
+            theta_e = mech * (float)FOC_POLE_PAIRS;
+            if (speed_have_raw) {
+                float dmech = mech - (float)speed_last_raw * FOC_2Pai / FOC_ENC_CPR;
+                if (dmech > FOC_Pai) { dmech -= FOC_2Pai; }
+                if (dmech < -FOC_Pai) { dmech += FOC_2Pai; }
+                speed_angle_accum += dmech;
+            } else {
+                speed_have_raw = 1U;
+            }
+            speed_last_raw = raw;
+            speed_encoder_tick = now_run;
+            FOC_ILOOP_SetAngle(FOC_NormalizeAngle(theta_e - THETA_OFFSET));
         }
-        FOC_ILOOP_SetAngle(FOC_NormalizeAngle(theta_e - THETA_OFFSET));
 
-        test_stage = (el < 3000U) ? 1 : -1;
-        if (el >= 3000U) {
+        if ((uint32_t)(now_run - speed_loop_tick) >= SPEED_LOOP_PERIOD_MS) {
+            float dt = (float)(now_run - speed_loop_tick) * 0.001f;
+            float ramp = ((float)el < 1000.0f) ? (float)el / 1000.0f : 1.0f;
+            float target = ramp * SPEED_TEST_RPM * FOC_2Pai / 60.0f;
+            float err;
+            float p_term;
+            float candidate_i;
+            float command;
+            if (dt > 0.0f) {
+                float measured = speed_angle_accum / dt;
+                speed_meas_rad_s = 0.75f * speed_meas_rad_s + 0.25f * measured;
+            }
+            speed_angle_accum = 0.0f;
+            speed_loop_tick = now_run;
+            err = target - speed_meas_rad_s;
+            p_term = SPEED_PI_KP * err;
+            candidate_i = speed_iq_integral + SPEED_PI_KI * err * dt;
+            command = p_term + candidate_i;
+            if (command > SPEED_IQ_MAX) { command = SPEED_IQ_MAX; }
+            if (command < -SPEED_IQ_MAX) { command = -SPEED_IQ_MAX; }
+            /* 条件积分：饱和且误差继续推向饱和时冻结积分。 */
+            if ((command == p_term + candidate_i) ||
+                (command >= SPEED_IQ_MAX && err < 0.0f) ||
+                (command <= -SPEED_IQ_MAX && err > 0.0f)) {
+                speed_iq_integral = candidate_i;
+            }
+            speed_iq_ref = command;
+            g_iloop.iq_ref = speed_iq_ref;
+        }
+
+        if (speed_encoder_tick == 0U || (uint32_t)(now_run - speed_encoder_tick) > 100U) {
+            FOC_ILOOP_Stop();
+            CurrentTest_Stop();
+            test_fault = 1U;
+            test_stage = -2; /* 编码器连续 100ms 无有效读数 */
+        }
+
+        if (test_running) { test_stage = (el < 3000U) ? 1 : -1; }
+        if (test_running && el >= 3000U) {
             FOC_ILOOP_Stop();
             CurrentTest_Stop();         /* 3 秒后关驱动和 MOE */
         }
     }
 
     now = HAL_GetTick();
-    if (now - t_print >= 10U) {
-        alphabeta_t iab;
+    if (now - t_print >= 50U) {
+        /* 低速遥测，降低阻塞串口占用，让主循环更及时地读取编码器角度。 */
         float       ripple;
+        FOC_ILOOP_Telemetry_t tele;
 
         t_print = now;
         if (FOC_CURRENT_ReadWindow(&current_window)) { t_adc_alive = now; }
@@ -236,16 +313,17 @@ int main(void)
         if (current_window.ripple.b > ripple) { ripple = current_window.ripple.b; }
         if (current_window.ripple.c > ripple) { ripple = current_window.ripple.c; }
 
-        iab = FOC_Clarke(current_window.mean);
+        FOC_ILOOP_ReadTelemetry(&tele);
 
         /* 12 通道：
          * I0..I2 三相电流(A)  I3 三相和  I4 状态  I5 纹波
-         * I6 iα  I7 iβ  I8 id  I9 iq  I10 ud  I11 uq */
+         * I6 转速(rpm)  I7 外环 Iq_ref  I8..I11 是 id/iq/ud/uq 均值
+         * I4=-3 表示触发电压余量保护停机。 */
         VOFA_Send12(current_window.mean.a, current_window.mean.b, current_window.mean.c,
                     current_window.mean.a + current_window.mean.b + current_window.mean.c,
                     (float)test_stage, ripple,
-                    iab.alpha, iab.beta,
-                    g_iloop.id, g_iloop.iq, g_iloop.ud_out, g_iloop.uq_out);
+                    speed_meas_rad_s * 60.0f / FOC_2Pai, speed_iq_ref,
+                    tele.id, tele.iq, tele.ud, tele.uq);
     }
     HAL_Delay(1);
     /* USER CODE END WHILE */
