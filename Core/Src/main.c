@@ -69,9 +69,9 @@ static uint16_t speed_last_raw;
 static uint8_t speed_have_raw;
 static uint32_t speed_encoder_tick;
 #define SPEED_TEST_RPM       (30.0f)
-#define SPEED_IQ_MAX         (0.10f)
-#define SPEED_PI_KP          (0.006f) /* A/(rad/s), 降低速度环比例增益 */
-#define SPEED_PI_KI          (0.010f) /* A/rad, 降低积分增益避免来回冲 */
+#define SPEED_IQ_MAX         (0.20f)
+#define SPEED_PI_KP          (0.02f) /* A/(rad/s), 降低速度环比例增益 */
+#define SPEED_PI_KI          (0.01f) /* A/rad, 降低积分增益避免来回冲 */
 #define SPEED_LOOP_PERIOD_MS (50U)
 /* USER CODE END PV */
 
@@ -294,11 +294,7 @@ int main(void)
             test_stage = -2; /* 编码器连续 100ms 无有效读数 */
         }
 
-        if (test_running) { test_stage = (el < 3000U) ? 1 : -1; }
-        if (test_running && el >= 3000U) {
-            FOC_ILOOP_Stop();
-            CurrentTest_Stop();         /* 3 秒后关驱动和 MOE */
-        }
+        if (test_running) { test_stage = 1; }
     }
 
     now = HAL_GetTick();
