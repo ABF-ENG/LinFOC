@@ -6,14 +6,13 @@ FOC_ILOOP_t g_iloop;
 void FOC_ILOOP_Init(void)
 {
     g_iloop.theta_e = 0.0f;
-    g_iloop.omega_e = 0.0f;
     g_iloop.id_ref  = 0.0f;
     g_iloop.iq_ref  = 0.0f;
     g_iloop.id      = 0.0f;
     g_iloop.iq      = 0.0f;
 
-    g_iloop.kp      = 0.05f;        /* V/A */
-    g_iloop.ki      = 100.0f;       /* V/(A·s) */
+    g_iloop.kp      = 0.01f;        /* V/A */
+    g_iloop.ki      = 40.0f;        /* V/(A·s) */
     g_iloop.u_max   = 3.0f;         /* 电压限幅 V */
     g_iloop.integ_d = 0.0f;
     g_iloop.integ_q = 0.0f;
@@ -26,17 +25,6 @@ void FOC_ILOOP_Init(void)
 void FOC_ILOOP_SetAngle(float theta_e)
 {
     g_iloop.theta_e = theta_e;
-}
-
-void FOC_ILOOP_SetSpeed(float omega_e)
-{
-    g_iloop.omega_e = omega_e;
-}
-
-void FOC_ILOOP_SetRef(float id_ref, float iq_ref)
-{
-    g_iloop.id_ref = id_ref;
-    g_iloop.iq_ref = iq_ref;
 }
 
 void FOC_ILOOP_Start(float id_ref, float iq_ref)
@@ -104,10 +92,4 @@ void FOC_ILOOP_ISR(void)
 
     uab = FOC_Rev_Park(uqd, g_iloop.theta_e);
     FOC_PWM_SetVoltage(uab, g_iloop.vbus);
-
-    /* 角度外推：20kHz 每拍前进 ω×dt，补偿主循环 1ms 角度更新滞后
-     * 主循环每 1ms 会用最新编码器角度覆盖一次，不会累积漂移。 */
-    g_iloop.theta_e += g_iloop.omega_e * dt;
-    if (g_iloop.theta_e >= FOC_2Pai) { g_iloop.theta_e -= FOC_2Pai; }
-    if (g_iloop.theta_e <  0.0f)     { g_iloop.theta_e += FOC_2Pai; }
 }

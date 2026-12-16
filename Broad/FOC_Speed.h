@@ -8,7 +8,7 @@
 
 #define FOC_POLE_PAIRS   7
 #define FOC_ENC_CPR      4096.0f
-#define SPEED_WIN        10       /* 测速窗口：10 个 1ms 周期 */
+#define SPEED_WIN        10       /* 测速窗口：5 个 1ms 周期 */
 
 typedef struct {
     float    mech_rad;      /* 当前机械角 */
@@ -19,18 +19,16 @@ typedef struct {
     float speed;            /* 实测角速度 rad/s */
     float target_rad_s;     /* 目标角速度 rad/s */
 
-    float kp, ki;           /* A/(rad/s)、A/(rad/s·s) */
+    float kp, ki;
     float integ;
-    float iq_max;           /* q 轴电流上限 A */
-    float iq_cmd;           /* 速度环输出：给电流环的 iq 目标 */
+    float uq_max;
     float dir;
+	float uq_out;
 } FOC_SPEED_t;
 
 void  FOC_SPEED_Init(FOC_SPEED_t *s);
 void  FOC_SPEED_SetTargetRpm(FOC_SPEED_t *s, float rpm);
+void  FOC_SPEED_Step(FOC_SPEED_t *s, float dt, float vbus);
 float FOC_SPEED_GetRpm(FOC_SPEED_t *s);
-
-/* 速度环：传入最新机械角和 dt，输出 iq_cmd（A），由电流环执行 */
-void  FOC_SPEED_Step(FOC_SPEED_t *s, float mech_rad, float dt);
 
 #endif
