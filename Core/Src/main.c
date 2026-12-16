@@ -36,6 +36,7 @@
 #include "FOC_LOOP.h"
 #include "FOC_Speed.h"
 #include "FOC_CURRENT.h"
+#include "FOC_ILOOP.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -160,6 +161,7 @@ int main(void)
   HAL_GPIO_WritePin(DRV_EN_GPIO_Port, DRV_EN_Pin, GPIO_PIN_SET);
   HAL_Delay(2);
   if (!FOC_CURRENT_Init()) { test_fault = 1; }
+  FOC_ILOOP_Init();
   CurrentTest_Stop();
   test_stage = test_fault ? -2 : -1;
   t_print = t_adc_alive = HAL_GetTick();
@@ -178,12 +180,14 @@ int main(void)
     }
     if (now - t_adc_alive >= 50U) { test_fault = 1; }
     if (test_fault) {
+        FOC_ILOOP_Stop();
         CurrentTest_Stop();
         test_stage = -2;                /* 锁存故障，复位后重新标定 */
     }
 
     if (Button_Pressed() && !test_fault) {
         if (test_running) {
+            FOC_ILOOP_Stop();
             CurrentTest_Stop();         /* 测试中再按一次立即停止 */
             test_stage = -1;
         } else {
@@ -193,6 +197,7 @@ int main(void)
             if (FOC_CURRENT_CalibrateZero()) {
                 t_adc_alive = HAL_GetTick();
                 test_start = HAL_GetTick();
+                FOC_ILOOP_Start(0.10f, 0.0f);    /* d 轴目标 0.1A，q 轴 0 */
                 test_running = 1;
             } else {
                 test_fault = 1;
@@ -203,27 +208,27 @@ int main(void)
     }
 
     if (test_running) {
-        test_stage = CurrentTest_Stage(HAL_GetTick() - test_start);
-        if (test_stage < 0) {
-            CurrentTest_Stop();         /* 约 6 秒后关驱动和 MOE */
-        } else {
-            if (test_stage >= 1) {
-                int idx = test_stage - 1;
-                ab.alpha = TEST_VOLT * kTestDir[idx][0];
-                ab.beta  = TEST_VOLT * kTestDir[idx][1];
-            }
-            FOC_PWM_SetVoltage(ab, 12.0f);
+        uint32_t el = HAL_GetTick() - test_start;
+        uint16_t raw;
+        static float theta_e = 0.0f;
+
+        /* 编码器 → 电角度，1ms 更新一次给 20kHz 电流环用 */
+        if (AS5600_ReadRaw(&raw) == 0) {
+            theta_e = (float)raw * FOC_2Pai / FOC_ENC_CPR * (float)FOC_POLE_PAIRS;
+        }
+        FOC_ILOOP_SetAngle(FOC_NormalizeAngle(theta_e - THETA_OFFSET));
+
+        test_stage = (el < 3000U) ? 1 : -1;
+        if (el >= 3000U) {
+            FOC_ILOOP_Stop();
+            CurrentTest_Stop();         /* 3 秒后关驱动和 MOE */
         }
     }
 
     now = HAL_GetTick();
     if (now - t_print >= 10U) {
-        static float theta_e = 0.0f;
-        uint16_t raw;
-        abc_t        iabc;
-        alphabeta_t  iab;
-        qd_t         idq;
-        float        ripple, imag;
+        alphabeta_t iab;
+        float       ripple;
 
         t_print = now;
         if (FOC_CURRENT_ReadWindow(&current_window)) { t_adc_alive = now; }
@@ -231,24 +236,16 @@ int main(void)
         if (current_window.ripple.b > ripple) { ripple = current_window.ripple.b; }
         if (current_window.ripple.c > ripple) { ripple = current_window.ripple.c; }
 
-        /* 编码器 → 电角度，再减掉实测的电角度零点偏移（约 52°） */
-        if (AS5600_ReadRaw(&raw) == 0) {
-            theta_e = (float)raw * FOC_2Pai / FOC_ENC_CPR * (float)FOC_POLE_PAIRS;
-        }
-        theta_e = FOC_NormalizeAngle(theta_e - THETA_OFFSET);
-
-        iabc = current_window.mean;
-        iab  = FOC_Clarke(iabc);
-        idq  = FOC_Park(iab, theta_e);
-        imag = sqrtf(idq.d * idq.d + idq.q * idq.q);
+        iab = FOC_Clarke(current_window.mean);
 
         /* 12 通道：
-         * I0..I2 三相电流(A)  I3 三相和  I4 阶段  I5 纹波
-         * I6 iα  I7 iβ  I8 id  I9 iq  I10 电流幅值  I11 电角度 */
+         * I0..I2 三相电流(A)  I3 三相和  I4 状态  I5 纹波
+         * I6 iα  I7 iβ  I8 id  I9 iq  I10 ud  I11 uq */
         VOFA_Send12(current_window.mean.a, current_window.mean.b, current_window.mean.c,
                     current_window.mean.a + current_window.mean.b + current_window.mean.c,
                     (float)test_stage, ripple,
-                    iab.alpha, iab.beta, idq.d, idq.q, imag, theta_e);
+                    iab.alpha, iab.beta,
+                    g_iloop.id, g_iloop.iq, g_iloop.ud_out, g_iloop.uq_out);
     }
     HAL_Delay(1);
     /* USER CODE END WHILE */

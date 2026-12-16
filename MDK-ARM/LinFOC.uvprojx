@@ -633,6 +633,16 @@
               <FileType>5</FileType>
               <FilePath>..\Broad\FOC_CURRENT.h</FilePath>
             </File>
+            <File>
+              <FileName>FOC_ILOOP.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\Broad\FOC_ILOOP.c</FilePath>
+            </File>
+            <File>
+              <FileName>FOC_ILOOP.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\Broad\FOC_ILOOP.h</FilePath>
+            </File>
           </Files>
         </Group>
         <Group>

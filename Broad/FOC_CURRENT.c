@@ -1,4 +1,5 @@
 #include "FOC_CURRENT.h"
+#include "FOC_ILOOP.h"
 
 #define ZERO_N        20000U               /* 20kHz 下约 1 秒的真实转换 */
 #define WINDOW_MAX    60000U               /* 防止主循环停住时累加溢出 */
@@ -21,6 +22,7 @@ static volatile uint32_t s_sum[3];
 static volatile uint32_t s_count;
 static volatile uint16_t s_min[3] = {4095, 4095, 4095};
 static volatile uint16_t s_max[3];
+static volatile float    s_inst[3];      /* 20kHz 电流环用的滤波后瞬时电流（A） */
 
 /* 以下两个辅助函数在短临界区内调用，统计与清空不会拆开一次中断。 */
 static void reset_window(void)
@@ -73,6 +75,12 @@ void HAL_ADCEx_InjectedConvCpltCallback(ADC_HandleTypeDef *hadc)
     raw[2] = (uint16_t)HAL_ADCEx_InjectedGetValue(hadc, ADC_INJECTED_RANK_1);
     for (i = 0; i < 3; i++) { s_raw[i] = raw[i]; }
 
+    /* 瞬时电流 + 一阶低通：20kHz、α=0.05 → 时间常数约 1ms */
+    for (i = 0; i < 3; i++) {
+        float x = ((float)raw[i] - s_zero[i]) * CUR_A_PER_LSB;
+        s_inst[i] = s_inst[i] * 0.95f + x * 0.05f;
+    }
+
     /* 每次序列都参与统计，不在串口发送时抽取单个瞬时值。 */
     if (s_count < WINDOW_MAX) {
         for (i = 0; i < 3; i++) {
@@ -82,6 +90,9 @@ void HAL_ADCEx_InjectedConvCpltCallback(ADC_HandleTypeDef *hadc)
         }
         s_count++;
     }
+
+    /* 20kHz 电流环：测电流 → PI → 输出 PWM */
+    FOC_ILOOP_ISR();
 }
 
 /* ADC 已运行；要求转子静止、PWM 为零矢量、CAL 为低。 */
@@ -104,7 +115,10 @@ int FOC_CURRENT_CalibrateZero(void)
             HAL_GetTick() - start >= 2000U) { return 0; }
     }
     if (!take_window(mean, span)) { return 0; }
-    for (i = 0; i < 3; i++) { s_zero[i] = mean[i]; }
+    for (i = 0; i < 3; i++) {
+        s_zero[i] = mean[i];
+        s_inst[i] = 0.0f;       /* 标定后清滤波器状态 */
+    }
     return 1;
 }
 
@@ -119,6 +133,16 @@ float FOC_CURRENT_GetRaw(int idx)
 {
     if (idx < 0 || idx > 2) { return 0.0f; }
     return (float)s_raw[idx];
+}
+
+/* 20kHz 电流环使用的滤波后瞬时电流（A） */
+abc_t FOC_CURRENT_GetInstant(void)
+{
+    abc_t cur;
+    cur.a = s_inst[0];
+    cur.b = s_inst[1];
+    cur.c = s_inst[2];
+    return cur;
 }
 
 /* 减零点 → 换算成安培（不做共模校正，保留原始三相结果以便发现采样异常） */
