@@ -18,10 +18,10 @@ void FOC_SPEED_Init(FOC_SPEED_t *s)
     s->speed     = 0.0f;
     s->target_rad_s = 0.0f;
 
-    s->kp      = 0.05f;      /* A/(rad/s) */
-    s->ki      = 0.05f;      /* A/(rad/s·s) */
+    s->kp      = 0.01f;      /* A/(rad/s)，降低外环增益避免与慢电流环振荡 */
+    s->ki      = 0.01f;      /* A/(rad/s·s) */
     s->integ   = 0.0f;
-    s->iq_max  = 0.25f;      /* 力矩上限 0.25A，保护电机 */
+    s->iq_max  = 0.15f;      /* 力矩上限 0.15A，让加速更缓 */
     s->iq_cmd  = 0.0f;
     s->dir     = 1.0f;
 
