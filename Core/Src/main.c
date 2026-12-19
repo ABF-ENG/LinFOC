@@ -106,7 +106,7 @@ int main(void)
   FOC_PWM_Init();
   FOC_PWM_Enable();      
   FOC_SPEED_Init(&spd);
-	spd.kp = 0.30f;
+	spd.kp = 0.15f;
 	spd.ki = 0.15f;
 
   FOC_SPEED_SetTargetRpm(&spd, 100.0f);
