@@ -90,6 +90,6 @@ void FOC_SPEED_Step(FOC_SPEED_t *s, float dt, float vbus)
 
     u.d = 0.0f;
     u.q = uq;
-    ab  = FOC_Rev_Park(u, s->mech_rad * (float)FOC_POLE_PAIRS * s->dir);
+    ab  = FOC_Rev_Park(u, s->mech_rad * (float)FOC_POLE_PAIRS * s->dir - THETA_OFFSET);
     FOC_PWM_SetVoltage(ab, vbus);
 }

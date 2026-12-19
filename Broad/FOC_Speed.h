@@ -8,6 +8,7 @@
 
 #define FOC_POLE_PAIRS   7
 #define FOC_ENC_CPR      4096.0f
+#define THETA_OFFSET     3.531f   /* 新 2808 电机四方向静态电压标定（rad） */
 #define SPEED_WIN        10       /* 测速窗口：5 个 1ms 周期 */
 
 typedef struct {
