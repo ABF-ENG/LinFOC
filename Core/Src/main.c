@@ -43,7 +43,8 @@
 
 /* Private define ------------------------------------------------------------*/
 /* USER CODE BEGIN PD */
-
+#define CAL_VOLT      1.5f      /* 静态对齐电压 V */
+#define CAL_HOLD_MS   1500U     /* 每个方向停留时间 ms */
 /* USER CODE END PD */
 
 /* Private macro -------------------------------------------------------------*/
@@ -105,28 +106,53 @@ int main(void)
   HAL_Delay(2);
   FOC_PWM_Init();
   FOC_PWM_Enable();      
-  FOC_SPEED_Init(&spd);
-	spd.kp = 0.30f;
-	spd.ki = 0.15f;
+//  FOC_SPEED_Init(&spd);
+//	spd.kp = 0.30f;
+//	spd.ki = 0.15f;
 
-  FOC_SPEED_SetTargetRpm(&spd, 100.0f);
+//  FOC_SPEED_SetTargetRpm(&spd, 100.0f);
   uint32_t t_print=0; 
+  uint16_t raw=0;
+  uint32_t t_dir = HAL_GetTick();
+  uint8_t  dir = 0U;
+  static const float kDir[4] = {0.0f, FOC_Pai*0.5f, FOC_Pai, FOC_Pai*1.5f};
   /* USER CODE END 2 */
 
   /* Infinite loop */
   /* USER CODE BEGIN WHILE */
   while (1)
   {
-	FOC_SPEED_Step(&spd, 0.001f, 12.0f);
+    uint32_t now = HAL_GetTick();
 
-	if (HAL_GetTick() - t_print >= 10) {
-		t_print = HAL_GetTick();
-		VOFA_Send3((float)spd.speed,          /* CH0 实测角速度 rad/s */
-				   (float)FOC_SPEED_GetRpm(&spd),  /* CH1 换算成 rpm */
-				   spd.uq_out);         /* CH2 目标（现在是 0） */
-	}
+    /* 每 1.5s 换一个施加方向：0, +90°, 180°, 270° */
+    if (now - t_dir >= CAL_HOLD_MS) {
+        t_dir = now;
+        dir = (uint8_t)((dir + 1U) & 3U);
+    }
 
-	HAL_Delay(1);
+    /* 施加固定电压矢量，让转子对齐到该方向 */
+    {
+        qd_t u;
+        alphabeta_t ab;
+        u.d = CAL_VOLT;
+        u.q = 0.0f;
+        ab = FOC_Rev_Park(u, kDir[dir]);
+        FOC_PWM_SetVoltage(ab, 12.0f);
+    }
+
+    AS5600_ReadRaw(&raw);
+
+    if (now - t_print >= 10U) {
+        float th = (float)raw * FOC_2Pai / FOC_ENC_CPR * (float)FOC_POLE_PAIRS;
+        float off = th - kDir[dir];
+        while (off < 0.0f)     { off += FOC_2Pai; }
+        while (off >= FOC_2Pai) { off -= FOC_2Pai; }
+        t_print = now;
+        /* CH0=测得电角度  CH1=候选偏移  CH2=施加方向角 */
+        VOFA_Send3(th, off, kDir[dir]);
+    }
+
+    HAL_Delay(1);
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
